@@ -43,10 +43,13 @@ http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/runs') {
       if (running) return send(res, 409, { error: 'A run is already in progress' });
       let body = ''; for await (const c of req) { body += c; if (body.length > 1e4) break; }
-      let breakIt = false; try { breakIt = JSON.parse(body || '{}').breakIt === true; } catch { return send(res, 400, { error: 'invalid JSON' }); }
+      let parsed = {}; try { parsed = JSON.parse(body || '{}'); } catch { return send(res, 400, { error: 'invalid JSON' }); }
+      const breakIt = parsed.breakIt === true;
+      // tags filter the suite to a subset (smoke / sanity / browser); a break-it run always uses the full suite so the breakable check is included
+      const tags = breakIt ? undefined : (Array.isArray(parsed.tags) ? parsed.tags.filter(t => typeof t === 'string') : undefined);
       running = true;
       try {
-        const id = crypto.randomUUID().slice(0, 8), run = { id, ...(await runSuite(suite(), { base: BASE, breakIt, runId: id, evidenceDir: EV })) };
+        const id = crypto.randomUUID().slice(0, 8), run = { id, ...(await runSuite(suite(), { base: BASE, breakIt, runId: id, evidenceDir: EV, tags })) };
         save([run, ...load()]); return send(res, 201, run);
       } finally { running = false; }
     }
