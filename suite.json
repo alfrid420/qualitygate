@@ -1,0 +1,7 @@
+{"name":"OpsBridge smoke suite","tests":[
+ {"id":"home-loads","name":"Landing page loads as HTML","priority":"critical","tags":["smoke"],"path":"/","breakable":true,"expect":{"status":200,"contentType":"text/html","maxMs":3000}},
+ {"id":"home-fast","name":"Landing page responds within 1.5 s","priority":"normal","tags":["performance"],"path":"/","expect":{"status":200,"maxMs":1500}},
+ {"id":"unknown-404","name":"Unknown route returns 404, not a crash","priority":"critical","tags":["negative"],"path":"/qualitygate-no-such-route","expect":{"status":404}},
+ {"id":"login-page","name":"Login page is reachable","priority":"critical","tags":["smoke"],"path":"/login","expect":{"status":200,"contentType":"text/html"}},
+ {"id":"login-flow","name":"Login, create customer, open and assign ticket, check audit history","priority":"critical","tags":["browser"],"path":"/","skip":"Needs the browser runner (planned: Playwright). Not run in this version."}
+]}

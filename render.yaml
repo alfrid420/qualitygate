@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: qualitygate
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: TARGET_URL
+        value: https://opsbridge-orpin.vercel.app
