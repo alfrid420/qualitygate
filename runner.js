@@ -1,4 +1,6 @@
 'use strict';
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+let pw = null; try { pw = require('playwright'); } catch { /* browser tests are skipped without Playwright */ }
 const SENSITIVE = /^(authorization|cookie|set-cookie|x-api-key|proxy-authorization)$/i;
 const redactHeaders = h => Object.fromEntries(Object.entries(h || {}).map(([k, v]) => [k, SENSITIVE.test(k) ? '[redacted]' : v]));
 const redactBody = s => String(s).replace(/("(?:password|token|secret|access_token)"\s*:\s*)"[^"]*"/gi, '$1"[redacted]"').slice(0, 500);
@@ -34,13 +36,50 @@ async function attempt(t, base) {
   }
 }
 
-async function runTest(t, base) {
-  const head = { id: t.id, name: t.name, priority: t.priority || 'normal', tags: t.tags || [] };
+// ---- Browser journeys: steps use stable selectors and waits for conditions, never fixed sleeps ----
+const label = s => ({ goto: `Open ${s.url}`, fill: `Fill ${s.name || s.selector}${s.secret ? ' (value hidden)' : ''}`, click: `Click ${s.name || s.selector}`, expect_text: `See "${s.text}" in ${s.name || s.selector}`, expect_url: `URL matches ${s.pattern}` }[s.do] || s.do);
+async function doStep(page, s, base) {
+  const o = { timeout: s.timeoutMs || 5000 };
+  if (s.do === 'goto') await page.goto(base + s.url, { timeout: 15000 });
+  else if (s.do === 'fill') await page.fill(s.selector, s.env ? process.env[s.env] : s.value, o);
+  else if (s.do === 'click') await page.click(s.selector, o);
+  else if (s.do === 'expect_text') await page.locator(s.selector).filter({ hasText: s.text }).first().waitFor(o);
+  else if (s.do === 'expect_url') await page.waitForURL(new RegExp(s.pattern), o);
+  else throw new Error('Unknown step: ' + s.do);
+}
+async function browserAttempt(t, base, ctx) {
+  const missing = (t.steps || []).map(s => s.env).filter(n => n && !process.env[n]);
+  if (!pw) return { skipped: 'Playwright is not installed on this server' };
+  if (missing.length) return { skipped: `Set ${[...new Set(missing)].join(' and ')} to run this journey` };
+  const { runId = 'run', evidenceDir = path.join(os.tmpdir(), 'qg-evidence') } = ctx, started = performance.now(), steps = [], consoleErrors = [];
+  const ms = () => Math.round(performance.now() - started);
+  let browser;
+  try {
+    browser = await pw.chromium.launch();
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200)); });
+    for (const [i, s] of t.steps.entries()) {
+      try { await doStep(page, s, base); steps.push({ step: label(s), ok: true }); }
+      catch (e) {
+        steps.push({ step: label(s), ok: false }); let shot = null;
+        try { fs.mkdirSync(evidenceDir, { recursive: true }); const f = `${runId}-${t.id}.png`; await page.screenshot({ path: path.join(evidenceDir, f) }); shot = '/evidence/' + f; } catch { /* evidence is best effort and reported as missing */ }
+        return { ms: ms(), failures: [{ step: `Step ${i + 1}: ${label(s)}`, expected: s.expected || 'step succeeds', actual: String(e.message).split('\n')[0].slice(0, 200) }], evidence: { steps, screenshot: shot, consoleErrors, page: page.url().replace(/\?.*/, '') } };
+      }
+    }
+    return { ms: ms(), failures: [], evidence: { steps, consoleErrors } };
+  } catch (e) {
+    return { ms: ms(), failures: [{ step: 'browser session', expected: 'a browser starts', actual: String(e.message).split('\n')[0] }], evidence: { steps } };
+  } finally { if (browser) await browser.close(); }
+}
+
+async function runTest(t, base, ctx = {}) {
+  const head = { id: t.id, name: t.name, priority: t.priority || 'normal', tags: t.tags || [], type: t.type || 'api' };
   if (t.skip) return { ...head, status: 'skipped', reason: t.skip, ms: 0, failures: [] };
-  let r = await attempt(t, base), flaky = false;
+  const once = () => t.type === 'browser' ? browserAttempt(t, base, ctx) : attempt(t, base);
+  let r = await once(), flaky = false;
+  if (r.skipped) return { ...head, status: 'skipped', reason: r.skipped, ms: 0, failures: [] };
   if (r.failures.length && t.retries !== 0) {           // retry once: pass-after-fail is reported as FLAKY, never hidden
-    const r2 = await attempt(t, base);
-    flaky = !r2.failures.length; r = r2;
+    const r2 = await once(); flaky = !r2.failures.length; r = r2;
   }
   const status = r.failures.length ? (r.timeout ? 'timeout' : 'failed') : 'passed';
   return { ...head, status, flaky, ms: r.ms, failures: r.failures, evidence: r.evidence };
@@ -51,12 +90,12 @@ function evaluateGate(tests) {
   return { pass: failedCritical.length === 0, failedCritical };
 }
 
-async function runSuite(suite, { base, breakIt = false }) {
+async function runSuite(suite, { base, breakIt = false, runId, evidenceDir }) {
   const started = performance.now(), tests = [];
   for (const t of suite.tests) {
     const broken = breakIt && t.breakable;                // deliberately wrong expectation, for the demo
     const test = broken ? { ...t, retries: 0, name: t.name + ' (expectation deliberately broken)', expect: { ...t.expect, status: 418 } } : t;
-    tests.push(await runTest(test, base));
+    tests.push(await runTest(test, base, { runId, evidenceDir }));
   }
   const times = tests.filter(t => t.status !== 'skipped').map(t => t.ms).sort((a, b) => a - b);
   const count = s => tests.filter(t => t.status === s).length;

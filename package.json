@@ -1,1 +1,1 @@
-{"name":"qualitygate","version":"1.0.0","description":"QA platform: runs API suites against a live app, keeps evidence, blocks releases.","scripts":{"start":"node server.js","test":"node --test test/*.test.js","gate":"node gate.js"},"engines":{"node":">=20"}}
+{"name":"qualitygate","version":"2.0.0","description":"QA platform: API and browser tests, evidence, defects, flaky detection, release gate.","scripts":{"start":"node server.js","test":"node --test test/*.test.js","gate":"node gate.js"},"dependencies":{"playwright":"1.50.0"},"engines":{"node":">=20"}}

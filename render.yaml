@@ -1,10 +1,12 @@
 services:
   - type: web
     name: qualitygate
-    runtime: node
+    runtime: docker
     plan: free
-    buildCommand: npm install
-    startCommand: node server.js
     envVars:
       - key: TARGET_URL
         value: https://opsbridge-orpin.vercel.app
+      - key: OPSBRIDGE_DEMO_EMAIL
+        sync: false
+      - key: OPSBRIDGE_DEMO_PASSWORD
+        sync: false
