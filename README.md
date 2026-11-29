@@ -2,7 +2,7 @@
 
 A QA platform that runs API and real-browser tests against a live app, keeps evidence for every failure, files defect reports, tracks flaky tests, and blocks a release when a critical check fails. Its demo target is [OpsBridge](https://opsbridge-orpin.vercel.app), another project in this portfolio.
 
-**Live demo:** LIVE_DEMO_URL_HERE (press "Run the smoke suite")
+**Live demo:** https://qualitygate-ej32.onrender.com (press "Run the smoke suite")
 
 ## 2-minute demo
 1. Press **Run the smoke suite**. API checks run against OpsBridge, and a browser journey signs in, adds a test customer, opens a ticket, watches it get assigned, and checks its audit history.
