@@ -37,13 +37,18 @@ async function attempt(t, base) {
 }
 
 // ---- Browser journeys: steps use stable selectors and waits for conditions, never fixed sleeps ----
-const label = s => ({ goto: `Open ${s.url}`, fill: `Fill ${s.name || s.selector}${s.secret ? ' (value hidden)' : ''}`, click: `Click ${s.name || s.selector}`, expect_text: `See "${s.text}" in ${s.name || s.selector}`, expect_url: `URL matches ${s.pattern}` }[s.do] || s.do);
+// {{runId}} inside any step string is replaced with the run id, so each run creates
+// uniquely-named test data (the target enforces unique customer emails).
+const substitute = (s, runId) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, typeof v === 'string' ? v.replaceAll('{{runId}}', runId) : v]));
+const label = s => ({ goto: `Open ${s.url}`, fill: `Fill ${s.name || s.selector}${s.secret ? ' (value hidden)' : ''}`, click: `Click ${s.name || s.selector}`, select: `Select "${s.label || s.value}" in ${s.name || s.selector}`, expect_text: `See "${s.text}" in ${s.name || s.selector}`, expect_not_text: `Not see "${s.text}" in ${s.name || s.selector}`, expect_url: `URL matches ${s.pattern}` }[s.do] || s.do);
 async function doStep(page, s, base) {
   const o = { timeout: s.timeoutMs || 5000 };
   if (s.do === 'goto') await page.goto(base + s.url, { timeout: 15000 });
   else if (s.do === 'fill') await page.fill(s.selector, s.env ? process.env[s.env] : s.value, o);
   else if (s.do === 'click') await page.click(s.selector, o);
+  else if (s.do === 'select') await page.selectOption(s.selector, s.label ? { label: s.label } : { value: s.value }, o);
   else if (s.do === 'expect_text') await page.locator(s.selector).filter({ hasText: s.text }).first().waitFor(o);
+  else if (s.do === 'expect_not_text') await page.locator(s.selector).filter({ hasNotText: s.text }).first().waitFor(o);
   else if (s.do === 'expect_url') await page.waitForURL(new RegExp(s.pattern), o);
   else throw new Error('Unknown step: ' + s.do);
 }
@@ -55,10 +60,14 @@ async function browserAttempt(t, base, ctx) {
   const ms = () => Math.round(performance.now() - started);
   let browser;
   try {
-    browser = await pw.chromium.launch();
-    const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    // QG_PROXY_SERVER: local forward proxy for Chromium where it has no direct egress
+    // (e.g. http://127.0.0.1:8888). Unset on normal hosts and on Render — the browser then connects directly.
+    const proxyServer = process.env.QG_PROXY_SERVER;
+    browser = await pw.chromium.launch(proxyServer ? { proxy: { server: proxyServer }, args: ['--ignore-certificate-errors'] } : {});
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: Boolean(proxyServer) })).newPage();
     page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200)); });
-    for (const [i, s] of t.steps.entries()) {
+    for (const [i, raw] of t.steps.entries()) {
+      const s = substitute(raw, runId);            // unique test data per run, and readable step logs
       try { await doStep(page, s, base); steps.push({ step: label(s), ok: true }); }
       catch (e) {
         steps.push({ step: label(s), ok: false }); let shot = null;
@@ -90,9 +99,11 @@ function evaluateGate(tests) {
   return { pass: failedCritical.length === 0, failedCritical };
 }
 
-async function runSuite(suite, { base, breakIt = false, runId, evidenceDir }) {
+async function runSuite(suite, { base, breakIt = false, runId, evidenceDir, tags }) {
   const started = performance.now(), tests = [];
-  for (const t of suite.tests) {
+  // tags: run only tests carrying at least one of them (smoke / sanity / browser subsets)
+  const list = suite.tests.filter(t => !tags || !tags.length || (t.tags || []).some(tag => tags.includes(tag)));
+  for (const t of list) {
     const broken = breakIt && t.breakable;                // deliberately wrong expectation, for the demo
     const test = broken ? { ...t, retries: 0, name: t.name + ' (expectation deliberately broken)', expect: { ...t.expect, status: 418 } } : t;
     tests.push(await runTest(test, base, { runId, evidenceDir }));
