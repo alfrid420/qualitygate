@@ -40,3 +40,12 @@ test('gate blocks release only when a CRITICAL test fails', async () => {
   assert.equal(broken.gate.pass, false); assert.deepEqual(broken.gate.failedCritical, ['a']);
   assert.equal((await runSuite(mk('normal'), { base, breakIt: true })).gate.pass, true);
 });
+test('runSuite runs only the tagged subset', async () => {
+  const s = { name: 's', tests: [
+    { id: 'a', name: 'a', path: '/ok', retries: 0, tags: ['smoke'], expect: { status: 200 } },
+    { id: 'b', name: 'b', path: '/ok', retries: 0, tags: ['other'], expect: { status: 200 } },
+  ] };
+  const r = await runSuite(s, { base, tags: ['smoke'] });
+  assert.equal(r.summary.total, 1); assert.equal(r.tests[0].id, 'a');
+  assert.equal((await runSuite(s, { base })).summary.total, 2);
+});
