@@ -10,6 +10,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:20p
 h1{font:700 clamp(34px,5vw,56px)/1.05 Newsreader,Georgia,serif;margin:0 0 18px;letter-spacing:-.02em}
 .lede{color:var(--mute);max-width:46ch;margin:0 0 28px}
 button{font:600 16px inherit;font-family:inherit;border:0;border-radius:8px;padding:14px 22px;cursor:pointer}
+select{font:600 15px inherit;font-family:inherit;border:1px solid var(--line);border-radius:8px;padding:13px 10px;background:#fff;color:var(--ink);margin-left:10px;cursor:pointer}
 .primary{background:var(--accent);color:#fff}.ghost{background:transparent;color:var(--fail);border:2px solid var(--fail);margin-left:10px}
 button:disabled{opacity:.6;cursor:progress}button:focus-visible,summary:focus-visible{outline:3px solid #9DB6F5;outline-offset:2px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px;min-height:300px}
@@ -40,11 +41,12 @@ img.shot{width:100%;border:1px solid var(--line);border-radius:8px;margin:10px 0
 <h1>Run the checks. Stop the bad release.</h1>
 <p class="lede">QualityGate runs a real test suite against a live app, keeps the evidence for every failure, and tells your pipeline whether the release may go out. Its target here is OpsBridge, another product I built.</p>
 <button class="primary" id="run">Run the smoke suite</button><button class="ghost" id="break">Break one check and re-run</button>
-<p class="lede" style="margin-top:16px;font-size:14px">Takes about 10 seconds. The suite makes real HTTP requests to the live site.</p>
+<select id="suite" aria-label="Which checks to run"><option value="">Full suite</option><option value="smoke">Smoke</option><option value="sanity">Sanity</option><option value="browser">Browser journeys</option></select>
+<p class="lede" style="margin-top:16px;font-size:14px">Takes about a minute — the suite makes real requests to the live site and drives its UI in a real browser. The first run can be slower while the free demo server wakes up.</p>
 <div class="rules"><b>How the gate decides.</b> Checks marked critical block the release when they fail. Normal checks are reported but never block. A check that fails and then passes on retry is badged flaky, not hidden.</div></div>
 <div class="panel" id="out" aria-live="polite"><p class="empty">No run yet. Press “Run the smoke suite” to run it against the live app.</p></div></section>
 <section class="story"><h2>The demo in four steps</h2><ol>
-<li><b>Run the smoke suite.</b><br>Real requests go to OpsBridge. Each check has a status, a time and saved evidence.</li>
+<li><b>Run the smoke suite.</b><br>Real requests go to OpsBridge, and a browser journey signs in, adds a clearly-named test customer, opens a ticket, and checks its audit history. Each check has a status, a time and saved evidence.</li>
 <li><b>Read the report.</b><br>Open any check to see request, response and timing. Secrets are redacted.</li>
 <li><b>Break one check.</b><br>One expectation is made wrong on purpose, and the suite runs again.</li>
 <li><b>Watch the gate close.</b><br>The failing step shows expected against actual, and the gate blocks the release.</li></ol></section>
@@ -62,8 +64,9 @@ function report(r){const s=r.summary;return `<div class="banner ${r.gate.pass?'o
 ${r.tests.map(t=>`<details ${t.failures.length?'open':''}><summary><span class="dot ${color(t)}"></span>${esc(t.name)}${t.flaky?' <span class="badge">flaky</span>':''}<span class="ms">${t.status==='skipped'?'skipped':t.ms+' ms'}</span></summary>
 ${t.status==='skipped'?`<div class="empty">${esc(t.reason)}</div>`:''}${t.failures.map(f=>`<div class="fail-box"><b>Failed step: ${esc(f.step)}</b><br>Expected: ${esc(f.expected)}<br>Actual: ${esc(f.actual)}</div>`).join('')}
 ${ev(t,r)}</details>`).join('')}`}
-async function go(breakIt){const b=[$('#run'),$('#break')];b.forEach(x=>x.disabled=true);$('#out').innerHTML='<p class="empty">Running checks against the live app…</p>';
- try{const res=await fetch('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({breakIt})});const r=await res.json();
+const SUITES={'':null,smoke:['smoke'],sanity:['smoke','sanity'],browser:['browser']};
+async function go(breakIt){const b=[$('#run'),$('#break'),$('#suite')];b.forEach(x=>x.disabled=true);$('#out').innerHTML='<p class="empty">Running checks against the live app…</p>';
+ try{const res=await fetch('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({breakIt,tags:breakIt?undefined:SUITES[$('#suite').value]})});const r=await res.json();
   if(!res.ok)throw new Error(r.error);$('#out').innerHTML=report(r);hist();side()}catch(e){$('#out').innerHTML=`<div class="fail-box"><b>The run did not complete.</b><br>${esc(e.message)}. Try again in a moment.</div>`}
  b.forEach(x=>x.disabled=false)}
 async function hist(){const runs=await (await fetch('/api/runs')).json();if(!runs.length)return;
